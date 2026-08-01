@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""Leboncoin Photo AI Web — site privé pour Android et PC.
+"""Vente Photo AI Web — Leboncoin + Cdiscount, site privé pour Android et PC.
 
 Aucune dépendance Python externe n'est nécessaire.
 Les secrets restent dans les variables d'environnement du serveur.
-La publication finale sur Leboncoin reste manuelle.
+La publication finale sur les marketplaces reste manuelle.
 """
 from __future__ import annotations
 
@@ -41,10 +41,13 @@ SECRET_KEY = os.environ.get("SECRET_KEY", "").encode("utf-8") or secrets.token_b
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "").strip()
 OPENAI_MODEL = os.environ.get("OPENAI_MODEL", "gpt-5.6-luna").strip() or "gpt-5.6-luna"
 OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses"
-COOKIE_NAME = "lbc_photo_session"
+COOKIE_NAME = "vente_photo_session"
 SESSION_SECONDS = int(os.environ.get("SESSION_SECONDS", str(7 * 24 * 3600)))
-MAX_JSON_BODY = 22 * 1024 * 1024
-MAX_IMAGE_BYTES = 15 * 1024 * 1024
+MAX_JSON_BODY = 60 * 1024 * 1024
+MAX_IMAGE_BYTES = 12 * 1024 * 1024
+MAX_TOTAL_IMAGE_BYTES = 45 * 1024 * 1024
+MAX_IMAGES = 10
+MAX_AMAZON_LINKS = 5
 
 SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -79,10 +82,10 @@ SCHEMA: dict[str, Any] = {
 
 LOGIN_HTML = r'''<!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#ff6e14"><title>Connexion — Leboncoin Photo AI</title>
+<meta name="theme-color" content="#ff6e14"><title>Connexion — Vente Photo AI</title>
 <style>
 :root{--ink:#1d1b2e;--muted:#706b80;--accent:#ff6e14;--purple:#6b4eff;--border:#e7e1ef}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;font-family:Inter,Segoe UI,Arial,sans-serif;color:var(--ink);background:radial-gradient(circle at 0 0,#fff0e6,transparent 40%),radial-gradient(circle at 100% 0,#eee9ff,transparent 43%),#f6f4fb}.card{width:min(430px,100%);background:#fff;border:1px solid var(--border);border-radius:26px;padding:26px;box-shadow:0 25px 70px rgba(58,37,93,.13)}.logo{width:58px;height:58px;border-radius:19px;display:grid;place-items:center;background:linear-gradient(135deg,var(--accent),#ff9c4e);font-size:30px;box-shadow:0 12px 28px rgba(255,110,20,.25)}h1{font-size:27px;margin:18px 0 5px;letter-spacing:-.8px}p{color:var(--muted);margin:0 0 22px;line-height:1.45}label{display:block;font-weight:800;font-size:13px;margin:14px 0 7px}input{width:100%;border:1px solid var(--border);border-radius:14px;padding:13px;font:inherit;outline:none}input:focus{border-color:var(--purple);box-shadow:0 0 0 3px rgba(107,78,255,.1)}button{width:100%;margin-top:18px;border:0;border-radius:14px;padding:14px;color:#fff;background:linear-gradient(135deg,var(--purple),#8b70ff);font:inherit;font-weight:900;cursor:pointer}.msg{display:none;margin-top:14px;padding:11px;border-radius:12px;background:#fff0ef;color:#a52218;font-size:13px}.msg.show{display:block}.note{font-size:12px;color:var(--muted);margin-top:18px;text-align:center}</style></head>
-<body><main class="card"><div class="logo">📸</div><h1>Leboncoin Photo AI</h1><p>Site privé : connecte-toi pour créer une annonce depuis une photo.</p>
+<body><main class="card"><div class="logo">📸</div><h1>Vente Photo AI</h1><p>Site privé : crée des fiches Leboncoin ou Cdiscount à partir de tes photos.</p>
 <form id="login"><label>Identifiant</label><input id="username" autocomplete="username" value="admin" required><label>Mot de passe</label><input id="password" type="password" autocomplete="current-password" required><button>Se connecter</button><div id="msg" class="msg"></div></form>
 <div class="note">La clé OpenAI reste uniquement sur le serveur.</div></main>
 <script>document.querySelector('#login').addEventListener('submit',async e=>{e.preventDefault();const b=e.submitter,m=document.querySelector('#msg');m.className='msg';b.disabled=true;try{const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:document.querySelector('#username').value,password:document.querySelector('#password').value})});const d=await r.json();if(!r.ok)throw new Error(d.error||'Connexion impossible');location.href='/';}catch(x){m.textContent=x.message;m.className='msg show'}finally{b.disabled=false}});</script></body></html>'''
@@ -90,40 +93,48 @@ LOGIN_HTML = r'''<!doctype html>
 APP_HTML = r'''<!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#ff6e14"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default">
-<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon-192.png"><title>Leboncoin Photo AI</title>
+<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon-192.png"><title>Vente Photo AI</title>
 <style>
 :root{--bg:#f5f3ff;--card:#fff;--ink:#1d1b2e;--muted:#6d6880;--accent:#ff6e14;--accent2:#6b4eff;--border:#e6e0f0;--ok:#147d50;--warn:#a45400;--danger:#b42318;--shadow:0 18px 50px rgba(54,35,97,.10)}
-*{box-sizing:border-box}html{min-height:100%}body{margin:0;font-family:Inter,Segoe UI,Arial,sans-serif;background:radial-gradient(circle at 5% 0%,#fff0e7 0,transparent 33%),radial-gradient(circle at 95% 5%,#ece7ff 0,transparent 38%),var(--bg);color:var(--ink);min-height:100vh}.wrap{max-width:1120px;margin:auto;padding:20px 15px calc(45px + env(safe-area-inset-bottom))}.hero{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:18px}.brand{display:flex;align-items:center;gap:12px}.logo{width:52px;height:52px;border-radius:17px;background:linear-gradient(135deg,var(--accent),#ff9d4f);display:grid;place-items:center;box-shadow:0 10px 28px rgba(255,110,20,.28);font-size:27px}.hero h1{font-size:clamp(23px,5vw,37px);margin:0;letter-spacing:-1.2px}.hero p{margin:4px 0 0;color:var(--muted);font-size:14px}.top-actions{display:flex;gap:8px;align-items:center}.status{font-size:12px;padding:8px 10px;border:1px solid var(--border);border-radius:999px;background:rgba(255,255,255,.86);white-space:nowrap}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:#aaa}.dot.ok{background:#20a46b}.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}.card{background:rgba(255,255,255,.97);border:1px solid rgba(230,224,240,.95);border-radius:23px;padding:20px;box-shadow:var(--shadow)}.card h2{font-size:19px;margin:0 0 15px}.field{margin-bottom:13px}.field label{display:block;font-weight:800;font-size:13px;margin-bottom:7px}.hint{font-weight:400;color:var(--muted)}input,textarea,select{width:100%;border:1px solid var(--border);background:#fff;border-radius:13px;padding:12px 13px;font:inherit;color:var(--ink);outline:none}input:focus,textarea:focus,select:focus{border-color:#8f7aff;box-shadow:0 0 0 3px rgba(107,78,255,.10)}textarea{resize:vertical;min-height:90px}.drop{border:2px dashed #cfc5e9;border-radius:19px;padding:18px;text-align:center;cursor:pointer;transition:.2s;background:#fbfaff;position:relative;overflow:hidden;min-height:230px;display:grid;place-items:center}.drop:hover,.drop.drag{border-color:var(--accent2);background:#f6f2ff}.drop input{position:absolute;inset:0;opacity:0;cursor:pointer}.preview{display:none;max-height:330px;max-width:100%;border-radius:15px;margin:auto}.drop.has-image .empty{display:none}.drop.has-image .preview{display:block}.empty .big{font-size:43px}.empty strong{display:block;margin-top:8px}.empty small{display:block;color:var(--muted);margin-top:5px;line-height:1.35}.row{display:grid;grid-template-columns:1fr 1fr;gap:11px}.check{display:flex;gap:9px;align-items:flex-start;font-size:13px;color:var(--muted)}.check input{width:auto;margin-top:3px}.btn{border:0;border-radius:14px;padding:13px 16px;font:inherit;font-weight:900;cursor:pointer;transition:.15s;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}.btn:active{transform:translateY(1px)}.primary{width:100%;color:#fff;background:linear-gradient(135deg,var(--accent2),#8a6cff);box-shadow:0 10px 24px rgba(107,78,255,.22)}.primary:disabled{opacity:.55;cursor:not-allowed}.secondary{background:#f3effb;color:#443966}.orange{background:var(--accent);color:#fff}.ghost{background:#fff;border:1px solid var(--border);color:var(--ink)}.small{padding:9px 11px;font-size:12px}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.actions .btn{font-size:13px;padding:10px 12px}.msg{display:none;margin-top:13px;border-radius:13px;padding:12px 13px;font-size:14px}.msg.show{display:block}.msg.error{background:#fff0ef;color:var(--danger);border:1px solid #ffd2cd}.msg.info{background:#f1efff;color:#4935a8;border:1px solid #dcd4ff}.loader{display:none;text-align:center;padding:36px 8px;color:var(--muted)}.loader.show{display:block}.spinner{width:42px;height:42px;border:4px solid #e8e1fa;border-top-color:var(--accent2);border-radius:50%;animation:spin .8s linear infinite;margin:0 auto 13px}@keyframes spin{to{transform:rotate(360deg)}}.results{display:none}.results.show{display:block}.result-head{display:flex;justify-content:space-between;align-items:center;gap:12px}.score{font-size:12px;font-weight:900;border-radius:999px;padding:7px 10px;background:#eee}.score.high{background:#e9f8f1;color:var(--ok)}.score.mid{background:#fff5df;color:var(--warn)}.score.low{background:#fff0ef;color:var(--danger)}.output{border:1px solid var(--border);border-radius:15px;padding:13px;margin-bottom:11px;background:#fdfcff}.output .label{font-size:11px;text-transform:uppercase;letter-spacing:.7px;font-weight:900;color:var(--muted);margin-bottom:6px}.output textarea{min-height:165px;line-height:1.48}.price-line{display:grid;grid-template-columns:130px 1fr;gap:10px;align-items:center}.price-line input{font-size:23px;font-weight:900;color:var(--accent)}.chips{display:flex;gap:7px;flex-wrap:wrap}.chip{font-size:12px;padding:6px 9px;border-radius:999px;background:#f0ecfa}.alert{border-radius:14px;padding:11px 13px;margin:10px 0;font-size:13px;line-height:1.45}.alert.warn{background:#fff7e6;color:#865000}.alert.safe{background:#edf9f3;color:#11663f}.placeholder{display:grid;place-items:center;text-align:center;min-height:410px;color:var(--muted)}.placeholder .big{font-size:55px}.footer{text-align:center;color:var(--muted);font-size:12px;margin-top:20px;line-height:1.4}.hidden{display:none!important}.install{display:none}
-@media(max-width:820px){.grid{grid-template-columns:1fr}.hero{align-items:flex-start}.status{display:none}.hero p{max-width:240px}.card{padding:17px}.drop{min-height:205px}.placeholder{min-height:180px}.top-actions{flex-direction:column;align-items:stretch}.top-actions .btn{padding:8px 10px}.row{grid-template-columns:1fr}.price-line{grid-template-columns:105px 1fr}.actions .btn{flex:1 1 calc(50% - 8px)}}
+*{box-sizing:border-box}html{min-height:100%}body{margin:0;font-family:Inter,Segoe UI,Arial,sans-serif;background:radial-gradient(circle at 5% 0%,#fff0e7 0,transparent 33%),radial-gradient(circle at 95% 5%,#ece7ff 0,transparent 38%),var(--bg);color:var(--ink);min-height:100vh}.wrap{max-width:1120px;margin:auto;padding:20px 15px calc(45px + env(safe-area-inset-bottom))}.hero{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:18px}.brand{display:flex;align-items:center;gap:12px}.logo{width:52px;height:52px;border-radius:17px;background:linear-gradient(135deg,var(--accent),#ff9d4f);display:grid;place-items:center;box-shadow:0 10px 28px rgba(255,110,20,.28);font-size:27px}.hero h1{font-size:clamp(23px,5vw,37px);margin:0;letter-spacing:-1.2px}.hero p{margin:4px 0 0;color:var(--muted);font-size:14px}.top-actions{display:flex;gap:8px;align-items:center}.status{font-size:12px;padding:8px 10px;border:1px solid var(--border);border-radius:999px;background:rgba(255,255,255,.86);white-space:nowrap}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:#aaa}.dot.ok{background:#20a46b}.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}.card{background:rgba(255,255,255,.97);border:1px solid rgba(230,224,240,.95);border-radius:23px;padding:20px;box-shadow:var(--shadow)}.card h2{font-size:19px;margin:0 0 15px}.field{margin-bottom:13px}.field label{display:block;font-weight:800;font-size:13px;margin-bottom:7px}.market-switch{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:15px}.market-btn{border:1px solid var(--border);background:#fff;border-radius:14px;padding:12px;font:inherit;font-weight:900;cursor:pointer}.market-btn.active{border-color:var(--accent2);background:#f1edff;color:#4935a8;box-shadow:0 0 0 2px rgba(107,78,255,.08)}.counter{font-size:11px;color:var(--muted);text-align:right;margin-top:5px}.counter.bad{color:var(--danger);font-weight:900}.hint{font-weight:400;color:var(--muted)}input,textarea,select{width:100%;border:1px solid var(--border);background:#fff;border-radius:13px;padding:12px 13px;font:inherit;color:var(--ink);outline:none}input:focus,textarea:focus,select:focus{border-color:#8f7aff;box-shadow:0 0 0 3px rgba(107,78,255,.10)}textarea{resize:vertical;min-height:90px}.drop{border:2px dashed #cfc5e9;border-radius:19px;padding:18px;text-align:center;cursor:pointer;transition:.2s;background:#fbfaff;position:relative;overflow:hidden;min-height:150px;display:grid;place-items:center}.drop:hover,.drop.drag{border-color:var(--accent2);background:#f6f2ff}.drop input{position:absolute;inset:0;opacity:0;cursor:pointer}.empty .big{font-size:43px}.photo-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:11px}.photo-card{position:relative;border:1px solid var(--border);border-radius:14px;overflow:hidden;background:#f7f5fb;aspect-ratio:1/1}.photo-card img{width:100%;height:100%;object-fit:cover;display:block}.photo-number{position:absolute;left:6px;top:6px;background:rgba(29,27,46,.78);color:#fff;border-radius:999px;padding:4px 7px;font-size:10px;font-weight:900}.photo-tools{position:absolute;right:5px;bottom:5px;display:flex;gap:4px}.photo-tools button,.photo-tools a{border:0;border-radius:9px;padding:6px 7px;background:rgba(255,255,255,.94);color:var(--ink);font-size:11px;font-weight:900;text-decoration:none;cursor:pointer}.photo-count{font-size:12px;color:var(--muted);margin-top:7px}.amazon-list{display:flex;flex-direction:column;gap:6px;margin-top:8px}.amazon-link{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:#4e3bc0}.empty .big{font-size:43px}.empty strong{display:block;margin-top:8px}.empty small{display:block;color:var(--muted);margin-top:5px;line-height:1.35}.row{display:grid;grid-template-columns:1fr 1fr;gap:11px}.check{display:flex;gap:9px;align-items:flex-start;font-size:13px;color:var(--muted)}.check input{width:auto;margin-top:3px}.btn{border:0;border-radius:14px;padding:13px 16px;font:inherit;font-weight:900;cursor:pointer;transition:.15s;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}.btn:active{transform:translateY(1px)}.primary{width:100%;color:#fff;background:linear-gradient(135deg,var(--accent2),#8a6cff);box-shadow:0 10px 24px rgba(107,78,255,.22)}.primary:disabled{opacity:.55;cursor:not-allowed}.secondary{background:#f3effb;color:#443966}.orange{background:var(--accent);color:#fff}.ghost{background:#fff;border:1px solid var(--border);color:var(--ink)}.small{padding:9px 11px;font-size:12px}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.actions .btn{font-size:13px;padding:10px 12px}.msg{display:none;margin-top:13px;border-radius:13px;padding:12px 13px;font-size:14px}.msg.show{display:block}.msg.error{background:#fff0ef;color:var(--danger);border:1px solid #ffd2cd}.msg.info{background:#f1efff;color:#4935a8;border:1px solid #dcd4ff}.loader{display:none;text-align:center;padding:36px 8px;color:var(--muted)}.loader.show{display:block}.spinner{width:42px;height:42px;border:4px solid #e8e1fa;border-top-color:var(--accent2);border-radius:50%;animation:spin .8s linear infinite;margin:0 auto 13px}@keyframes spin{to{transform:rotate(360deg)}}.results{display:none}.results.show{display:block}.result-head{display:flex;justify-content:space-between;align-items:center;gap:12px}.score{font-size:12px;font-weight:900;border-radius:999px;padding:7px 10px;background:#eee}.score.high{background:#e9f8f1;color:var(--ok)}.score.mid{background:#fff5df;color:var(--warn)}.score.low{background:#fff0ef;color:var(--danger)}.output{border:1px solid var(--border);border-radius:15px;padding:13px;margin-bottom:11px;background:#fdfcff}.output .label{font-size:11px;text-transform:uppercase;letter-spacing:.7px;font-weight:900;color:var(--muted);margin-bottom:6px}.output textarea{min-height:165px;line-height:1.48}.price-line{display:grid;grid-template-columns:130px 1fr;gap:10px;align-items:center}.price-line input{font-size:23px;font-weight:900;color:var(--accent)}.chips{display:flex;gap:7px;flex-wrap:wrap}.chip{font-size:12px;padding:6px 9px;border-radius:999px;background:#f0ecfa}.alert{border-radius:14px;padding:11px 13px;margin:10px 0;font-size:13px;line-height:1.45}.alert.warn{background:#fff7e6;color:#865000}.alert.safe{background:#edf9f3;color:#11663f}.placeholder{display:grid;place-items:center;text-align:center;min-height:410px;color:var(--muted)}.placeholder .big{font-size:55px}.footer{text-align:center;color:var(--muted);font-size:12px;margin-top:20px;line-height:1.4}.hidden{display:none!important}.install{display:none}
+@media(max-width:820px){.photo-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.grid{grid-template-columns:1fr}.hero{align-items:flex-start}.status{display:none}.hero p{max-width:240px}.card{padding:17px}.drop{min-height:205px}.placeholder{min-height:180px}.top-actions{flex-direction:column;align-items:stretch}.top-actions .btn{padding:8px 10px}.row{grid-template-columns:1fr}.price-line{grid-template-columns:105px 1fr}.actions .btn{flex:1 1 calc(50% - 8px)}}
 </style></head><body><div class="wrap">
-<header class="hero"><div class="brand"><div class="logo">📸</div><div><h1>Leboncoin Photo AI</h1><p>Une photo → un brouillon d’annonce prêt à vérifier.</p></div></div><div class="top-actions"><div class="status"><span id="statusDot" class="dot"></span><span id="statusText">Vérification…</span></div><button id="installBtn" class="btn ghost small install">Installer</button><button id="logout" class="btn ghost small">Déconnexion</button></div></header>
-<main class="grid"><section class="card"><h2>1. Ajouter le produit</h2><div id="drop" class="drop"><input id="photo" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"><div class="empty"><div class="big">🖼️</div><strong>Prendre ou choisir une photo</strong><small>Une photo nette de face, avec marque ou étiquette visible, améliore le résultat.</small></div><img id="preview" class="preview" alt="Aperçu"></div>
-<div class="field" style="margin-top:15px"><label>Informations facultatives <span class="hint">(défaut, dimensions, accessoires…)</span></label><textarea id="notes" placeholder="Exemple : testé et fonctionnel, petite rayure au dos, vendu avec chargeur."></textarea></div>
+<header class="hero"><div class="brand"><div class="logo">📸</div><div><h1>Vente Photo AI</h1><p>Photos + Amazon → fiche Leboncoin ou Cdiscount prête à vérifier.</p></div></div><div class="top-actions"><div class="status"><span id="statusDot" class="dot"></span><span id="statusText">Vérification…</span></div><button id="installBtn" class="btn ghost small install">Installer</button><button id="logout" class="btn ghost small">Déconnexion</button></div></header>
+<main class="grid"><section class="card"><h2>1. Ajouter le produit</h2><div class="field"><label>Marketplace</label><div class="market-switch"><button type="button" id="marketLbc" class="market-btn active">Leboncoin</button><button type="button" id="marketCdiscount" class="market-btn">Cdiscount</button></div></div><div id="drop" class="drop"><input id="photo" type="file" accept="image/jpeg,image/png,image/webp" multiple><div class="empty"><div class="big">🖼️</div><strong>Prendre ou choisir jusqu’à 10 photos</strong><small>Ajoute la face, le dos, l’étiquette, les accessoires et les défauts. Tu peux revenir ici pour ajouter d’autres photos.</small></div></div><div id="photoGrid" class="photo-grid"></div><div id="photoCount" class="photo-count">0 / 10 photo</div>
+<div class="field" style="margin-top:15px"><label>Lien(s) Amazon du produit <span class="hint">(facultatif, 1 par ligne)</span></label><textarea id="amazonLinks" style="min-height:74px" placeholder="https://www.amazon.fr/dp/B012345678"></textarea><div class="hint" style="font-size:12px;margin-top:6px">Si tu ajoutes un lien Amazon, la recherche web est activée automatiquement pour vérifier le produit / ASIN. Le lien n’est pas ajouté au texte de l’annonce.</div></div>
+<div class="field"><label>Informations facultatives <span class="hint">(défaut, dimensions, accessoires…)</span></label><textarea id="notes" placeholder="Exemple : testé et fonctionnel, petite rayure au dos, vendu avec chargeur."></textarea></div>
 <div class="row"><div class="field"><label>État indiqué par toi</label><select id="etat"><option value="">Laisser l’IA proposer</option><option>Neuf</option><option>Très bon état</option><option>Bon état</option><option>État satisfaisant</option><option>Pour pièces</option></select></div><div class="field"><label>Ton prix minimum (€)</label><input id="prixMinUser" type="number" min="0" step="1" inputmode="decimal" placeholder="Facultatif"></div></div>
-<label class="check"><input id="webSearch" type="checkbox"><span>Rechercher des prix comparables sur le web pour améliorer l’estimation.</span></label><button id="generate" class="btn primary" style="margin-top:15px">Générer l’annonce</button><div id="message" class="msg"></div></section>
-<section class="card"><div id="placeholder" class="placeholder"><div><div class="big">✨</div><h2>L’annonce apparaîtra ici</h2><div>Tu pourras modifier tous les champs avant de les copier.</div></div></div><div id="loader" class="loader"><div class="spinner"></div><strong>Analyse de la photo…</strong><div style="margin-top:5px">Identification, titre, description et prix.</div></div>
+<label class="check"><input id="webSearch" type="checkbox"><span>Rechercher le produit / les prix comparables sur le web pour améliorer l’identification et l’estimation.</span></label><button id="generate" class="btn primary" style="margin-top:15px">Générer l’annonce</button><div id="message" class="msg"></div></section>
+<section class="card"><div id="placeholder" class="placeholder"><div><div class="big">✨</div><h2>L’annonce apparaîtra ici</h2><div>Tu pourras modifier tous les champs avant de les copier.</div></div></div><div id="loader" class="loader"><div class="spinner"></div><strong>Analyse des photos…</strong><div style="margin-top:5px">Photos, référence Amazon, identification, titre, description et prix.</div></div>
 <div id="results" class="results"><div class="result-head"><h2>2. Vérifier l’annonce</h2><span id="score" class="score"></span></div>
-<div class="output"><div class="label">Titre</div><input id="outTitre" maxlength="70"></div><div class="row"><div class="output"><div class="label">Catégorie</div><input id="outCategorie"></div><div class="output"><div class="label">Sous-catégorie</div><input id="outSousCategorie"></div></div><div class="row"><div class="output"><div class="label">État</div><input id="outEtat"></div><div class="output"><div class="label">Marque / modèle</div><input id="outModele"></div></div>
-<div class="output"><div class="label">Prix conseillé</div><div class="price-line"><input id="outPrix" type="number" min="0" step="1" inputmode="decimal"><div id="fourchette" style="color:var(--muted);font-size:13px"></div></div></div><div class="output"><div class="label">Description</div><textarea id="outDescription"></textarea></div><div class="output"><div class="label">Caractéristiques détectées</div><div id="caracs" class="chips"></div></div><div id="warning" class="alert warn hidden"></div><div id="uncertainties" class="alert warn hidden"></div><div id="photoAdvice" class="alert safe hidden"></div>
-<div class="actions"><button id="copyTitle" class="btn secondary">Copier le titre</button><button id="copyDesc" class="btn secondary">Copier la description</button><button id="copyAll" class="btn secondary">Copier tout</button><button id="newPhoto" class="btn ghost">Nouvelle photo</button><button id="openLbc" class="btn orange">Ouvrir Leboncoin</button><a class="btn ghost" href="/historique.csv">Historique CSV</a></div></div></section></main><div class="footer">Toujours vérifier le modèle exact, l’état, l’authenticité, les accessoires, le prix et les règles de la catégorie avant publication.</div></div>
+<div class="output"><div class="label">Titre</div><input id="outTitre" maxlength="70"><div id="titleCounter" class="counter">0 / 70 caractères</div></div><div class="row"><div class="output"><div class="label">Catégorie</div><input id="outCategorie"></div><div class="output"><div class="label">Sous-catégorie</div><input id="outSousCategorie"></div></div><div class="row"><div class="output"><div class="label">État</div><input id="outEtat"></div><div class="output"><div class="label">Marque / modèle</div><input id="outModele"></div></div>
+<div class="output"><div class="label">Prix conseillé</div><div class="price-line"><input id="outPrix" type="number" min="0" step="1" inputmode="decimal"><div id="fourchette" style="color:var(--muted);font-size:13px"></div></div></div><div class="output"><div class="label">Description</div><textarea id="outDescription"></textarea><div id="descCounter" class="counter"></div></div><div class="output"><div class="label">Caractéristiques détectées</div><div id="caracs" class="chips"></div></div><div id="warning" class="alert warn hidden"></div><div id="uncertainties" class="alert warn hidden"></div><div id="photoAdvice" class="alert safe hidden"></div>
+<div id="amazonRefs" class="output hidden"><div class="label">Références Amazon utilisées</div><div id="amazonRefList" class="amazon-list"></div></div><div class="actions"><button id="copyTitle" class="btn secondary">Copier le titre</button><button id="copyDesc" class="btn secondary">Copier la description</button><button id="copyAll" class="btn secondary">Copier tout</button><button id="savePhotos" class="btn secondary">Enregistrer les photos</button><button id="newPhoto" class="btn ghost">Nouvelle annonce</button><button id="openMarket" class="btn orange">Ouvrir Leboncoin</button><a class="btn ghost" href="/historique.csv">Historique CSV</a></div></div></section></main><div class="footer">Pour les photos : ouvre la marketplace choisie puis sélectionne les mêmes images dans ta galerie/téléchargements. Toujours vérifier le modèle exact, l’état, l’authenticité, les accessoires, le prix et les règles de la catégorie avant publication.</div></div>
 <script>
-const $=s=>document.querySelector(s);let imageData=null,result=null,deferredPrompt=null;
+const $=s=>document.querySelector(s);let imageData=[],result=null,deferredPrompt=null,marketplace='leboncoin';const MAX_IMAGES=10;
 async function api(path,options={}){const r=await fetch(path,{headers:{'Content-Type':'application/json',...(options.headers||{})},...options});let d={};try{d=await r.json()}catch(e){}if(r.status===401){location.href='/login';throw new Error('Session expirée')}if(!r.ok)throw new Error(d.error||`Erreur ${r.status}`);return d}
 function showMsg(text,type='error'){const e=$('#message');e.textContent=text;e.className=`msg show ${type}`}function clearMsg(){$('#message').className='msg'}
 async function status(){try{const s=await api('/api/status');$('#statusDot').className='dot '+(s.api_configured?'ok':'');$('#statusText').textContent=s.api_configured?`API prête — ${s.model}`:'Clé OpenAI manquante';if(!s.api_configured)showMsg('Le serveur doit recevoir la variable OPENAI_API_KEY.')}catch(e){}}
-async function compress(file){return new Promise((resolve,reject)=>{const img=new Image(),url=URL.createObjectURL(file);img.onload=()=>{let w=img.width,h=img.height,max=1800;if(Math.max(w,h)>max){const k=max/Math.max(w,h);w=Math.round(w*k);h=Math.round(h*k)}const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(img,0,0,w,h);URL.revokeObjectURL(url);resolve(c.toDataURL('image/jpeg',.84))};img.onerror=()=>reject(new Error('Image illisible'));img.src=url})}
-async function loadFile(file){if(!file)return;if(!file.type.startsWith('image/'))return showMsg('Choisis une image JPG, PNG ou WebP.');if(file.size>20*1024*1024)return showMsg('La photo dépasse 20 Mo.');clearMsg();try{imageData=await compress(file);$('#preview').src=imageData;$('#drop').classList.add('has-image')}catch(e){showMsg(e.message)}}
-$('#photo').addEventListener('change',e=>loadFile(e.target.files[0]));const drop=$('#drop');['dragenter','dragover'].forEach(n=>drop.addEventListener(n,e=>{e.preventDefault();drop.classList.add('drag')}));['dragleave','drop'].forEach(n=>drop.addEventListener(n,e=>{e.preventDefault();drop.classList.remove('drag')}));drop.addEventListener('drop',e=>loadFile(e.dataTransfer.files[0]));
-$('#generate').onclick=async()=>{if(!imageData)return showMsg('Ajoute d’abord une photo.');clearMsg();$('#placeholder').classList.add('hidden');$('#results').classList.remove('show');$('#loader').classList.add('show');$('#generate').disabled=true;try{result=await api('/api/analyze',{method:'POST',body:JSON.stringify({image_data_url:imageData,notes:$('#notes').value.trim(),etat:$('#etat').value,prix_min_utilisateur:$('#prixMinUser').value,web_search:$('#webSearch').checked})});render(result)}catch(e){showMsg(e.message);$('#placeholder').classList.remove('hidden')}finally{$('#loader').classList.remove('show');$('#generate').disabled=false}};
+async function compress(file){return new Promise((resolve,reject)=>{const img=new Image(),url=URL.createObjectURL(file);img.onload=()=>{let w=img.width,h=img.height,max=1800;if(Math.max(w,h)>max){const k=max/Math.max(w,h);w=Math.round(w*k);h=Math.round(h*k)}const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(img,0,0,w,h);URL.revokeObjectURL(url);resolve(c.toDataURL('image/jpeg',.82))};img.onerror=()=>reject(new Error('Image illisible'));img.src=url})}
+async function loadFiles(files){const list=[...files];if(!list.length)return;clearMsg();if(imageData.length+list.length>MAX_IMAGES)return showMsg(`Maximum ${MAX_IMAGES} photos par annonce.`);for(const file of list){if(!file.type.startsWith('image/')){showMsg('Seules les images JPG, PNG ou WebP sont acceptées.');continue}if(file.size>20*1024*1024){showMsg(`La photo ${file.name||''} dépasse 20 Mo.`);continue}try{imageData.push(await compress(file))}catch(e){showMsg(e.message)}}renderPhotos();$('#photo').value=''}
+function renderPhotos(){const g=$('#photoGrid');g.innerHTML='';imageData.forEach((src,i)=>{const card=document.createElement('div');card.className='photo-card';const img=document.createElement('img');img.src=src;img.alt=`Photo ${i+1}`;const num=document.createElement('span');num.className='photo-number';num.textContent=`${i+1}`;const tools=document.createElement('div');tools.className='photo-tools';const save=document.createElement('a');save.textContent='↓';save.title='Enregistrer cette photo';save.href=src;save.download=`vente_photo_${String(i+1).padStart(2,'0')}.jpg`;const del=document.createElement('button');del.textContent='✕';del.title='Supprimer';del.type='button';del.onclick=e=>{e.stopPropagation();imageData.splice(i,1);renderPhotos()};tools.append(save,del);card.append(img,num,tools);g.append(card)});$('#photoCount').textContent=`${imageData.length} / ${MAX_IMAGES} photo${imageData.length>1?'s':''}`}
+$('#photo').addEventListener('change',e=>loadFiles(e.target.files));const drop=$('#drop');['dragenter','dragover'].forEach(n=>drop.addEventListener(n,e=>{e.preventDefault();drop.classList.add('drag')}));['dragleave','drop'].forEach(n=>drop.addEventListener(n,e=>{e.preventDefault();drop.classList.remove('drag')}));drop.addEventListener('drop',e=>loadFiles(e.dataTransfer.files));
+function marketLimits(){return marketplace==='cdiscount'?{title:132,desc:2000,label:'Cdiscount'}:{title:70,desc:null,label:'Leboncoin'}}
+function updateCounters(){const l=marketLimits(),t=$('#outTitre').value||'',d=$('#outDescription').value||'';$('#outTitre').maxLength=l.title;$('#titleCounter').textContent=`${t.length} / ${l.title} caractères`;$('#titleCounter').className='counter '+(t.length>l.title?'bad':'');$('#descCounter').textContent=l.desc?`${d.length} / ${l.desc} caractères`:`${d.length} caractères`;$('#descCounter').className='counter '+(l.desc&&d.length>l.desc?'bad':'')}
+function setMarketplace(m){marketplace=m;$('#marketLbc').classList.toggle('active',m==='leboncoin');$('#marketCdiscount').classList.toggle('active',m==='cdiscount');const l=marketLimits();$('#generate').textContent=`Générer la fiche ${l.label}`;$('#openMarket').textContent=`Ouvrir ${l.label}`;updateCounters()}
+$('#marketLbc').onclick=()=>setMarketplace('leboncoin');$('#marketCdiscount').onclick=()=>setMarketplace('cdiscount');$('#outTitre').addEventListener('input',updateCounters);$('#outDescription').addEventListener('input',updateCounters);
+$('#amazonLinks').addEventListener('input',()=>{if($('#amazonLinks').value.trim())$('#webSearch').checked=true});
+$('#generate').onclick=async()=>{if(!imageData.length)return showMsg('Ajoute au moins une photo.');clearMsg();$('#placeholder').classList.add('hidden');$('#results').classList.remove('show');$('#loader').classList.add('show');$('#generate').disabled=true;try{result=await api('/api/analyze',{method:'POST',body:JSON.stringify({image_data_urls:imageData,amazon_links:$('#amazonLinks').value.trim(),notes:$('#notes').value.trim(),etat:$('#etat').value,prix_min_utilisateur:$('#prixMinUser').value,web_search:$('#webSearch').checked,marketplace:marketplace})});render(result)}catch(e){showMsg(e.message);$('#placeholder').classList.remove('hidden')}finally{$('#loader').classList.remove('show');$('#generate').disabled=false}};
 function euro(n){return Number(n)>0?new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR',maximumFractionDigits:0}).format(n):'À vérifier'}function val(id,v){$(id).value=v??''}
-function render(r){$('#results').classList.add('show');val('#outTitre',r.titre);val('#outCategorie',r.categorie);val('#outSousCategorie',r.sous_categorie);val('#outEtat',r.etat);val('#outModele',[r.marque,r.modele].filter(Boolean).join(' '));val('#outPrix',r.prix_conseille||'');val('#outDescription',r.description);$('#fourchette').textContent=(r.prix_min>0||r.prix_max>0)?`Fourchette : ${euro(r.prix_min)} à ${euro(r.prix_max)}`:'Prix à vérifier';$('#caracs').innerHTML='';(r.caracteristiques||[]).forEach(x=>{const e=document.createElement('span');e.className='chip';e.textContent=x;$('#caracs').appendChild(e)});const c=Number(r.confiance||0),s=$('#score');s.textContent=`Confiance ${c}%`;s.className='score '+(c>=75?'high':c>=50?'mid':'low');box('#warning',r.avertissement);box('#uncertainties',(r.incertitudes||[]).length?'À vérifier : '+r.incertitudes.join(' • '):'');box('#photoAdvice',(r.conseils_photo||[]).length?'Photos conseillées : '+r.conseils_photo.join(' • '):'')}
+function render(r){if(r.marketplace)setMarketplace(r.marketplace);$('#results').classList.add('show');val('#outTitre',r.titre);val('#outCategorie',r.categorie);val('#outSousCategorie',r.sous_categorie);val('#outEtat',r.etat);val('#outModele',[r.marque,r.modele].filter(Boolean).join(' '));val('#outPrix',r.prix_conseille||'');val('#outDescription',r.description);$('#fourchette').textContent=(r.prix_min>0||r.prix_max>0)?`Fourchette : ${euro(r.prix_min)} à ${euro(r.prix_max)}`:'Prix à vérifier';$('#caracs').innerHTML='';(r.caracteristiques||[]).forEach(x=>{const e=document.createElement('span');e.className='chip';e.textContent=x;$('#caracs').appendChild(e)});const c=Number(r.confiance||0),s=$('#score');s.textContent=`Confiance ${c}%`;s.className='score '+(c>=75?'high':c>=50?'mid':'low');box('#warning',r.avertissement);box('#uncertainties',(r.incertitudes||[]).length?'À vérifier : '+r.incertitudes.join(' • '):'');box('#photoAdvice',(r.conseils_photo||[]).length?'Photos encore conseillées : '+r.conseils_photo.join(' • '):'');const refs=$('#amazonRefList');refs.innerHTML='';(r.amazon_urls||[]).forEach((u,i)=>{const a=document.createElement('a');a.href=u;a.target='_blank';a.rel='noopener noreferrer';a.className='amazon-link';a.textContent=(r.amazon_asins&&r.amazon_asins[i]?`ASIN ${r.amazon_asins[i]} — `:'')+u;refs.append(a)});$('#amazonRefs').classList.toggle('hidden',!(r.amazon_urls||[]).length);updateCounters()}
 function box(sel,text){const e=$(sel);e.textContent=text||'';e.classList.toggle('hidden',!text)}async function copy(text){try{await navigator.clipboard.writeText(text);showMsg('Copié dans le presse-papiers.','info')}catch(e){showMsg('Copie impossible : maintiens le doigt sur le texte pour le copier.')}}
-$('#copyTitle').onclick=()=>copy($('#outTitre').value);$('#copyDesc').onclick=()=>copy($('#outDescription').value);$('#copyAll').onclick=()=>copy(`${$('#outTitre').value}\n\nCatégorie : ${$('#outCategorie').value}${$('#outSousCategorie').value?' > '+$('#outSousCategorie').value:''}\nÉtat : ${$('#outEtat').value}\nPrix : ${$('#outPrix').value||'à vérifier'} €\n\n${$('#outDescription').value}`);$('#openLbc').onclick=()=>window.open('https://www.leboncoin.fr/deposer-une-annonce','_blank','noopener');$('#newPhoto').onclick=()=>{imageData=null;result=null;$('#photo').value='';$('#preview').src='';$('#drop').classList.remove('has-image');$('#results').classList.remove('show');$('#placeholder').classList.remove('hidden');window.scrollTo({top:0,behavior:'smooth'})};$('#logout').onclick=async()=>{try{await api('/api/logout',{method:'POST',body:'{}'})}catch(e){}location.href='/login'};
-window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredPrompt=e;$('#installBtn').classList.remove('install')});$('#installBtn').onclick=async()=>{if(deferredPrompt){deferredPrompt.prompt();await deferredPrompt.userChoice;deferredPrompt=null;$('#installBtn').classList.add('install')}};if('serviceWorker'in navigator)navigator.serviceWorker.register('/service-worker.js').catch(()=>{});status();
+function saveAllPhotos(){if(!imageData.length)return showMsg('Aucune photo à enregistrer.');showMsg('Enregistrement lancé. Si ton navigateur bloque plusieurs téléchargements, utilise le bouton ↓ sur chaque miniature.','info');imageData.forEach((src,i)=>setTimeout(()=>{const a=document.createElement('a');a.href=src;a.download=`vente_photo_${String(i+1).padStart(2,'0')}.jpg`;document.body.appendChild(a);a.click();a.remove()},i*350))}
+$('#copyTitle').onclick=()=>copy($('#outTitre').value);$('#copyDesc').onclick=()=>copy($('#outDescription').value);$('#copyAll').onclick=()=>copy(`${marketLimits().label}\n\n${$('#outTitre').value}\n\nCatégorie : ${$('#outCategorie').value}${$('#outSousCategorie').value?' > '+$('#outSousCategorie').value:''}\nÉtat : ${$('#outEtat').value}\nPrix : ${$('#outPrix').value||'à vérifier'} €\n\n${$('#outDescription').value}`);$('#savePhotos').onclick=saveAllPhotos;$('#openMarket').onclick=()=>window.open(marketplace==='cdiscount'?'https://seller.octopia.com/':'https://www.leboncoin.fr/deposer-une-annonce','_blank','noopener');$('#newPhoto').onclick=()=>{imageData=[];result=null;$('#photo').value='';$('#amazonLinks').value='';$('#notes').value='';renderPhotos();$('#results').classList.remove('show');$('#placeholder').classList.remove('hidden');window.scrollTo({top:0,behavior:'smooth'})};$('#logout').onclick=async()=>{try{await api('/api/logout',{method:'POST',body:'{}'})}catch(e){}location.href='/login'};
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredPrompt=e;$('#installBtn').classList.remove('install')});$('#installBtn').onclick=async()=>{if(deferredPrompt){deferredPrompt.prompt();await deferredPrompt.userChoice;deferredPrompt=null;$('#installBtn').classList.add('install')}};if('serviceWorker'in navigator)navigator.serviceWorker.register('/service-worker.js').catch(()=>{});renderPhotos();setMarketplace('leboncoin');status();
 </script></body></html>'''
 
 MANIFEST = {
-    "name": "Leboncoin Photo AI",
+    "name": "Vente Photo AI",
     "short_name": "Photo AI",
     "start_url": "/",
     "display": "standalone",
@@ -134,7 +145,7 @@ MANIFEST = {
         {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png"},
     ],
 }
-SERVICE_WORKER = r'''const C='lbc-photo-ai-v1';self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(['/manifest.webmanifest','/icon-192.png','/icon-512.png']))));self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(u.pathname.startsWith('/api/')||u.pathname==='/'||u.pathname==='/login')return;e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request)));});'''
+SERVICE_WORKER = r'''const C='vente-photo-ai-v4';self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(['/manifest.webmanifest','/icon-192.png','/icon-512.png']))));self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(u.pathname.startsWith('/api/')||u.pathname==='/'||u.pathname==='/login')return;e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request)));});'''
 
 _rate_lock = threading.Lock()
 _rate_data: dict[str, deque[float]] = defaultdict(deque)
@@ -193,36 +204,99 @@ def cookie_value(cookie_header: str, name: str) -> str:
     return ""
 
 
-def prompt_for(notes: str, etat: str, prix_min_user: str, web_search: bool) -> str:
+def extract_asin(url: str) -> str:
+    patterns = [r"/(?:dp|gp/product|gp/aw/d)/([A-Z0-9]{10})(?:[/?]|$)", r"[?&]asin=([A-Z0-9]{10})(?:&|$)"]
+    for pattern in patterns:
+        match = re.search(pattern, url, flags=re.I)
+        if match:
+            return match.group(1).upper()
+    return ""
+
+
+def sanitize_amazon_links(raw: Any) -> tuple[list[str], list[str]]:
+    if isinstance(raw, list):
+        candidates = [str(x).strip() for x in raw]
+    else:
+        candidates = re.split(r"[\r\n,]+", str(raw or ""))
+    links: list[str] = []
+    asins: list[str] = []
+    allowed = re.compile(r"(^|\.)amazon\.(fr|com|de|es|it|co\.uk|nl|be)$|(^|\.)amzn\.(eu|to)$", re.I)
+    for candidate in candidates:
+        candidate = candidate.strip()
+        if not candidate:
+            continue
+        if not re.match(r"^https?://", candidate, flags=re.I):
+            candidate = "https://" + candidate
+        try:
+            parsed = urllib.parse.urlsplit(candidate)
+        except ValueError:
+            continue
+        host = (parsed.hostname or "").lower()
+        if not host or not allowed.search(host):
+            raise ValueError("Seuls les liens Amazon / amzn sont acceptés dans le champ Amazon.")
+        clean = urllib.parse.urlunsplit(("https", parsed.netloc, parsed.path, parsed.query, ""))
+        if clean not in links:
+            links.append(clean)
+            asins.append(extract_asin(clean))
+        if len(links) >= MAX_AMAZON_LINKS:
+            break
+    return links, asins
+
+
+def prompt_for(notes: str, etat: str, prix_min_user: str, web_search: bool, amazon_links: list[str], amazon_asins: list[str], photo_count: int, marketplace: str) -> str:
+    is_cdiscount = marketplace == "cdiscount"
+    title_limit = 132 if is_cdiscount else 70
+    description_limit = 2000 if is_cdiscount else None
+    market_name = "Cdiscount" if is_cdiscount else "Leboncoin"
     price_instruction = (
-        "Une recherche web est autorisée. Pour le prix, cherche si possible des produits identiques ou très proches vendus d'occasion en France. "
-        "Ne confonds pas prix neuf, prix affiché et valeur réaliste d'occasion."
+        "Une recherche web est autorisée. Utilise-la pour vérifier l'identification et chercher des références comparables en France. "
+        "Si des références Amazon sont fournies, recherche le lien ou l'ASIN et confronte les informations trouvées aux photos. "
+        "Ne considère jamais un résultat web comme preuve de l'état de l'exemplaire photographié."
         if web_search else
         "N'utilise aucune prétendue recherche de marché. Donne une fourchette prudente fondée sur l'identification visuelle, ou 0 si elle n'est pas raisonnablement estimable."
     )
-    context: list[str] = []
+    context: list[str] = [f"Marketplace cible : {market_name}.", f"Nombre de photos fournies : {photo_count}."]
+    if amazon_links:
+        refs = []
+        for i, link in enumerate(amazon_links):
+            asin = amazon_asins[i] if i < len(amazon_asins) else ""
+            refs.append(f"- {link}" + (f" (ASIN détecté : {asin})" if asin else ""))
+        context.append("Référence(s) Amazon indiquée(s) par le vendeur :\n" + "\n".join(refs))
     if notes:
         context.append(f"Informations du vendeur : {notes}")
     if etat:
         context.append(f"État déclaré : {etat}. Utilise cet état plutôt qu'une supposition visuelle.")
     if prix_min_user:
         context.append(f"Prix minimum souhaité : {prix_min_user} €. Le prix conseillé ne doit pas être inférieur sans avertissement explicite.")
-    extra = "\n".join(context) if context else "Aucune information supplémentaire."
-    return f"""Tu prépares en français un brouillon honnête d'annonce Leboncoin à partir d'UNE photo.
+    extra = "\n".join(context)
+    marketplace_rules = (
+        "- Pour Cdiscount, écris une fiche produit e-commerce claire, factuelle et vendeuse sans exagération.\n"
+        "- Le titre doit faire AU MAXIMUM 132 caractères, espaces compris. Utilise la place disponible pour marque, modèle, type de produit et caractéristiques utiles réellement confirmées.\n"
+        "- La description doit faire AU MAXIMUM 2000 caractères, espaces et retours à la ligne compris. Elle doit être directement copiable dans Cdiscount, structurée, précise, sans lien Amazon ni coordonnées.\n"
+        "- Ne mets pas de code HTML dans la description."
+        if is_cdiscount else
+        "- Pour Leboncoin, écris une annonce naturelle et concise.\n"
+        "- Le titre doit faire AU MAXIMUM 70 caractères, sans emoji, téléphone, majuscules abusives ni mot trompeur.\n"
+        "- La description doit être directement copiable, concise, structurée en petits paragraphes, sans téléphone, adresse email ni lien Amazon."
+    )
+    return f"""Tu prépares en français un brouillon de fiche {market_name} à partir de PLUSIEURS photos possibles du même produit.
 
 Règles impératives :
-- Identifie uniquement ce qui est réellement visible. N'invente jamais marque, modèle, capacité, dimensions, compatibilité ou accessoires.
+- Toutes les photos sont censées montrer le même produit ou son contenu/accessoires. Compare-les entre elles.
+- Identifie uniquement ce qui est réellement visible ou corroboré par une référence Amazon vérifiée. N'invente jamais marque, modèle, capacité, dimensions, compatibilité ou accessoires.
+- Une référence Amazon peut aider à identifier le modèle, mais elle ne prouve ni l'état, ni l'authenticité, ni les accessoires réellement présents : les photos et les informations du vendeur priment.
 - Si le modèle exact est incertain, laisse modele vide et explique l'incertitude.
 - Ne prétends jamais que le produit fonctionne, est authentique, complet ou sans défaut si le vendeur ne l'a pas affirmé.
-- Titre naturel de 70 caractères maximum, sans emoji, téléphone, majuscules abusives ni mot trompeur.
-- Description directement copiable, concise, structurée en petits paragraphes, sans téléphone ni adresse email.
+{marketplace_rules}
 - Propose catégorie et sous-catégorie probables, mais signale l'incertitude si nécessaire.
-- L'état doit rester prudent : une photo seule ne confirme généralement pas le fonctionnement.
+- L'état doit rester prudent : des photos seules ne confirment généralement pas le fonctionnement.
 - {price_instruction}
 - prix_conseille, prix_min et prix_max sont des nombres en euros sans symbole. Mets 0 si non estimable.
 - Signale clairement un objet interdit, réglementé, dangereux ou potentiellement contrefait. Sinon avertissement est vide.
-- Propose les photos supplémentaires les plus utiles : étiquette, défauts, accessoires, produit allumé, dimensions.
+- Dans conseils_photo, ne demande que les vues utiles qui MANQUENT réellement parmi les photos déjà fournies.
 - Retourne strictement le JSON demandé.
+
+Limites techniques finales : titre <= {title_limit} caractères{f", description <= {description_limit} caractères" if description_limit else ""}.
 
 {extra}"""
 
@@ -243,7 +317,7 @@ def extract_output_text(response: dict[str, Any]) -> str:
     return "\n".join(texts).strip()
 
 
-def normalize_result(data: dict[str, Any]) -> dict[str, Any]:
+def normalize_result(data: dict[str, Any], marketplace: str = "leboncoin") -> dict[str, Any]:
     for key in ["identification", "titre", "categorie", "sous_categorie", "marque", "modele", "etat", "description", "avertissement"]:
         data[key] = str(data.get(key, "") or "").strip()
     for key in ["prix_conseille", "prix_min", "prix_max"]:
@@ -260,11 +334,15 @@ def normalize_result(data: dict[str, Any]) -> dict[str, Any]:
         data[key] = [str(x).strip() for x in value if str(x).strip()] if isinstance(value, list) else []
     if not data["titre"]:
         data["titre"] = data["identification"] or "Produit à identifier"
-    data["titre"] = data["titre"][:70]
+    title_limit = 132 if marketplace == "cdiscount" else 70
+    data["titre"] = data["titre"][:title_limit]
+    if marketplace == "cdiscount":
+        data["description"] = data["description"][:2000]
+    data["marketplace"] = marketplace
     return data
 
 
-def parse_json_text(text: str) -> dict[str, Any]:
+def parse_json_text(text: str, marketplace: str = "leboncoin") -> dict[str, Any]:
     text = text.strip()
     if text.startswith("```"):
         text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.I)
@@ -278,28 +356,39 @@ def parse_json_text(text: str) -> dict[str, Any]:
         data = json.loads(text[start:end + 1])
     if not isinstance(data, dict):
         raise ValueError("Format de réponse inattendu.")
-    return normalize_result(data)
+    return normalize_result(data, marketplace)
 
 
-def openai_request(image_data_url: str, prompt: str, web_search: bool) -> dict[str, Any]:
-    match = re.match(r"^data:(image/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=\s]+)$", image_data_url)
-    if not match:
-        raise ValueError("Format d’image non pris en charge.")
-    try:
-        raw_image = base64.b64decode(match.group(2), validate=True)
-    except Exception as exc:
-        raise ValueError("Image encodée incorrectement.") from exc
-    if len(raw_image) > MAX_IMAGE_BYTES:
-        raise ValueError("Image trop volumineuse après compression.")
+def openai_request(image_data_urls: list[str], prompt: str, web_search: bool, marketplace: str = "leboncoin") -> dict[str, Any]:
+    if not isinstance(image_data_urls, list) or not image_data_urls:
+        raise ValueError("Ajoute au moins une photo.")
+    if len(image_data_urls) > MAX_IMAGES:
+        raise ValueError(f"Maximum {MAX_IMAGES} photos par annonce.")
+    validated: list[str] = []
+    total_bytes = 0
+    for image_data_url in image_data_urls:
+        match = re.match(r"^data:(image/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=\s]+)$", str(image_data_url))
+        if not match:
+            raise ValueError("Format d’image non pris en charge.")
+        try:
+            raw_image = base64.b64decode(match.group(2), validate=True)
+        except Exception as exc:
+            raise ValueError("Image encodée incorrectement.") from exc
+        if len(raw_image) > MAX_IMAGE_BYTES:
+            raise ValueError("Une photo est trop volumineuse après compression.")
+        total_bytes += len(raw_image)
+        if total_bytes > MAX_TOTAL_IMAGE_BYTES:
+            raise ValueError("L’ensemble des photos est trop volumineux. Réduis le nombre de photos.")
+        validated.append(str(image_data_url))
+    content: list[dict[str, Any]] = [{"type": "input_text", "text": prompt}]
+    for image_data_url in validated:
+        content.append({"type": "input_image", "image_url": image_data_url, "detail": "high"})
     payload: dict[str, Any] = {
         "model": OPENAI_MODEL,
         "store": False,
-        "input": [{"role": "user", "content": [
-            {"type": "input_text", "text": prompt},
-            {"type": "input_image", "image_url": image_data_url, "detail": "high"},
-        ]}],
+        "input": [{"role": "user", "content": content}],
         "text": {"format": {
-            "type": "json_schema", "name": "annonce_leboncoin",
+            "type": "json_schema", "name": "fiche_marketplace",
             "description": "Brouillon structuré d'une annonce à contrôler par le vendeur.",
             "schema": SCHEMA, "strict": True,
         }},
@@ -314,7 +403,7 @@ def openai_request(image_data_url: str, prompt: str, web_search: bool) -> dict[s
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=150) as response:
+        with urllib.request.urlopen(request, timeout=180) as response:
             api_response = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         body = exc.read().decode("utf-8", errors="replace")
@@ -337,25 +426,25 @@ def openai_request(image_data_url: str, prompt: str, web_search: bool) -> dict[s
     text = extract_output_text(api_response)
     if not text:
         raise ValueError("L’IA n’a pas renvoyé de résultat exploitable.")
-    return parse_json_text(text)
+    return parse_json_text(text, marketplace)
 
 
-def append_history(result: dict[str, Any]) -> None:
+def append_history(result: dict[str, Any], photo_count: int = 0, amazon_links: list[str] | None = None) -> None:
     exists = HISTORY_FILE.exists()
     with HISTORY_FILE.open("a", newline="", encoding="utf-8-sig") as file:
         writer = csv.writer(file, delimiter=";")
         if not exists:
-            writer.writerow(["Date", "Titre", "Catégorie", "Sous-catégorie", "État", "Prix conseillé", "Prix min", "Prix max", "Confiance", "Description", "Incertitudes"])
+            writer.writerow(["Date", "Marketplace", "Titre", "Catégorie", "Sous-catégorie", "État", "Prix conseillé", "Prix min", "Prix max", "Confiance", "Nb photos", "Liens Amazon", "Description", "Incertitudes"])
         writer.writerow([
             datetime.now(timezone.utc).astimezone().strftime("%Y-%m-%d %H:%M:%S"),
-            result.get("titre", ""), result.get("categorie", ""), result.get("sous_categorie", ""), result.get("etat", ""),
+            result.get("marketplace", "leboncoin"), result.get("titre", ""), result.get("categorie", ""), result.get("sous_categorie", ""), result.get("etat", ""),
             result.get("prix_conseille", 0), result.get("prix_min", 0), result.get("prix_max", 0), result.get("confiance", 0),
-            result.get("description", ""), " | ".join(result.get("incertitudes", [])),
+            photo_count, " | ".join(amazon_links or []), result.get("description", ""), " | ".join(result.get("incertitudes", [])),
         ])
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "LeboncoinPhotoAIWeb/2.0"
+    server_version = "VentePhotoAIWeb/4.0"
 
     def log_message(self, fmt: str, *args: Any) -> None:
         print(f"[{self.log_date_time_string()}] {fmt % args}")
@@ -451,7 +540,7 @@ class Handler(BaseHTTPRequestHandler):
             elif HISTORY_FILE.exists():
                 self.send_bytes(HTTPStatus.OK, HISTORY_FILE.read_bytes(), "text/csv; charset=utf-8", {"Content-Disposition": 'attachment; filename="historique_annonces.csv"'})
             else:
-                empty = "Date;Titre;Catégorie;Prix conseillé\r\n".encode("utf-8-sig")
+                empty = "Date;Marketplace;Titre;Catégorie;Prix conseillé\r\n".encode("utf-8-sig")
                 self.send_bytes(HTTPStatus.OK, empty, "text/csv; charset=utf-8", {"Content-Disposition": 'attachment; filename="historique_annonces.csv"'})
         elif path == "/favicon.ico":
             file = APP_DIR / "icon-192.png"
@@ -493,13 +582,26 @@ class Handler(BaseHTTPRequestHandler):
                 if not OPENAI_API_KEY:
                     raise ValueError("OPENAI_API_KEY n’est pas configurée sur le serveur.")
                 data = self.read_json()
-                image = str(data.get("image_data_url", ""))
+                images_raw = data.get("image_data_urls", [])
+                if not isinstance(images_raw, list):
+                    images_raw = []
+                images = [str(x) for x in images_raw[:MAX_IMAGES]]
+                # Compatibilité avec l'ancienne version du front.
+                if not images and data.get("image_data_url"):
+                    images = [str(data.get("image_data_url"))]
+                amazon_links, amazon_asins = sanitize_amazon_links(data.get("amazon_links", ""))
                 notes = str(data.get("notes", "")).strip()[:2000]
                 etat = str(data.get("etat", "")).strip()[:80]
                 prix_min_user = str(data.get("prix_min_utilisateur", "")).strip()[:30]
-                web_search = bool(data.get("web_search", False))
-                result = openai_request(image, prompt_for(notes, etat, prix_min_user, web_search), web_search)
-                append_history(result)
+                web_search = bool(data.get("web_search", False) or amazon_links)
+                marketplace = str(data.get("marketplace", "leboncoin")).strip().lower()
+                if marketplace not in {"leboncoin", "cdiscount"}:
+                    marketplace = "leboncoin"
+                result = openai_request(images, prompt_for(notes, etat, prix_min_user, web_search, amazon_links, amazon_asins, len(images), marketplace), web_search, marketplace)
+                result["amazon_urls"] = amazon_links
+                result["amazon_asins"] = amazon_asins
+                result["photo_count"] = len(images)
+                append_history(result, len(images), amazon_links)
                 self.send_json(HTTPStatus.OK, result)
                 return
             self.send_json(HTTPStatus.NOT_FOUND, {"error": "Action inconnue."})
@@ -512,7 +614,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> None:
     print("=" * 66)
-    print(" LEBONCOIN PHOTO AI — SITE WEB PRIVÉ")
+    print(" VENTE PHOTO AI — LEBONCOIN + CDISCOUNT")
     print("=" * 66)
     print(f"Adresse locale : http://127.0.0.1:{PORT}")
     print(f"Modèle : {OPENAI_MODEL}")
